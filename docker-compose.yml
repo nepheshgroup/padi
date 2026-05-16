@@ -1,0 +1,133 @@
+version: '3.8'
+
+services:
+  # PADI Main Application
+  padi:
+    build: .
+    container_name: padi-ai
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - GOOGLE_SEARCH_ENGINE_ID=${GOOGLE_SEARCH_ENGINE_ID}
+      - PAYSTACK_API_KEY=${PAYSTACK_API_KEY}
+      - MQTT_BROKER=mqtt
+      - MQTT_PORT=1883
+      - DATABASE_URL=postgresql://padi:padi@postgres:5432/padi
+      - REDIS_URL=redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./logs:/app/logs
+      - ./data:/app/data
+    depends_on:
+      - postgres
+      - redis
+      - mqtt
+    networks:
+      - padi-network
+    restart: unless-stopped
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: padi-postgres
+    environment:
+      - POSTGRES_USER=padi
+      - POSTGRES_PASSWORD=padi
+      - POSTGRES_DB=padi
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - padi-network
+    restart: unless-stopped
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: padi-redis
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - padi-network
+    restart: unless-stopped
+
+  # MQTT Broker for Smart Home
+  mqtt:
+    image: eclipse-mosquitto:2.0
+    container_name: padi-mqtt
+    volumes:
+      - ./mqtt/config:/mosquitto/config
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_logs:/mosquitto/log
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    networks:
+      - padi-network
+    restart: unless-stopped
+
+  # Optional: InfluxDB for time-series data
+  influxdb:
+    image: influxdb:2.7
+    container_name: padi-influxdb
+    environment:
+      - INFLUXDB_DB=padi
+      - INFLUXDB_ADMIN_USER=admin
+      - INFLUXDB_ADMIN_PASSWORD=admin
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+    ports:
+      - "8086:8086"
+    networks:
+      - padi-network
+    restart: unless-stopped
+
+  # Optional: Grafana for dashboards
+  grafana:
+    image: grafana/grafana:10.1
+    container_name: padi-grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - influxdb
+    networks:
+      - padi-network
+    restart: unless-stopped
+
+  # Optional: Elasticsearch + Kibana for logs
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.10.0
+    container_name: padi-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    networks:
+      - padi-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  mosquitto_data:
+  mosquitto_logs:
+  influxdb_data:
+  grafana_data:
+  elasticsearch_data:
+
+networks:
+  padi-network:
+    driver: bridge
